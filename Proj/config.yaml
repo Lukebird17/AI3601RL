@@ -1,0 +1,103 @@
+# 强化学习项目配置文件
+
+# DQN配置（用于Atari游戏）
+dqn:
+  # 训练参数
+  num_episodes: 10000
+  learning_rate: 0.0001
+  batch_size: 32
+  gamma: 0.99
+  
+  # 经验回放
+  buffer_size: 100000
+  learning_starts: 10000
+  
+  # 探索策略
+  epsilon_start: 1.0
+  epsilon_min: 0.01
+  epsilon_decay: 0.9999
+  
+  # 目标网络
+  target_update_freq: 1000
+  
+  # 评估和保存
+  eval_freq: 50000
+  eval_episodes: 5
+  save_freq: 1000
+  
+  # 环境列表
+  environments:
+    - BreakoutNoFrameskip-v4
+    - PongNoFrameskip-v4
+    - BoxingNoFrameskip-v4
+    - VideoPinballNoFrameskip-v4
+
+# PPO配置（用于MuJoCo连续控制）
+ppo:
+  # 训练参数
+  num_episodes: 2000
+  learning_rate: 0.0003
+  batch_size: 64
+  gamma: 0.99
+  
+  # PPO特定参数
+  gae_lambda: 0.95
+  clip_epsilon: 0.2
+  ppo_epochs: 10
+  update_freq: 2048
+  
+  # 网络结构
+  hidden_dim: 256
+  
+  # 损失权重
+  entropy_coef: 0.01
+  value_coef: 0.5
+  max_grad_norm: 0.5
+  
+  # 归一化
+  normalize_obs: true
+  normalize_reward: true
+  
+  # 评估和保存
+  eval_freq: 50
+  eval_episodes: 5
+  save_freq: 100
+  
+  # 环境列表
+  environments:
+    - Hopper-v4
+    - HalfCheetah-v4
+    - Ant-v4
+    - Humanoid-v4
+
+# 通用配置
+general:
+  # 随机种子
+  seed: 42
+  
+  # 设备（cuda或cpu）
+  device: cuda  # 如果没有GPU则自动使用cpu
+  
+  # 目录
+  log_dir: Proj/results/logs
+  model_dir: Proj/models
+  result_dir: Proj/results
+  
+  # 可视化
+  plot_training_curve: true
+  save_videos: true
+  video_fps: 30
+  
+  # 日志
+  log_interval: 10
+  verbose: true
+
+# 实验配置（用于对比实验）
+comparison:
+  dqn_episodes: 5000
+  ppo_episodes: 1000
+  atari_envs:
+    - BreakoutNoFrameskip-v4
+  mujoco_envs:
+    - Hopper-v4
+
