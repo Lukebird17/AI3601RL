@@ -162,10 +162,47 @@ def plot_comparison(results_dict, save_path, title="算法对比"):
     print(f"对比结果已保存到: {save_path}")
 
 
-def save_gif(frames, save_path, fps=30):
-    """保存GIF动画"""
+def save_gif(frames, save_path, fps=30, max_frames=500, resize=None):
+    """
+    保存GIF动画（优化版，减小文件大小）
+    
+    Args:
+        frames: 帧列表
+        save_path: 保存路径
+        fps: 帧率（默认30）
+        max_frames: 最大帧数，超过则采样（默认500）
+        resize: 缩放大小 (width, height)，None表示不缩放
+    """
     import imageio
+    from PIL import Image
+    
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
-    imageio.mimsave(save_path, frames, fps=fps)
-    print(f"GIF已保存到: {save_path}")
+    
+    # 如果帧数太多，进行采样
+    if len(frames) > max_frames:
+        step = len(frames) // max_frames
+        frames = frames[::step]
+        print(f"⚠️  帧数过多，已从 {len(frames)*step} 帧采样到 {len(frames)} 帧")
+    
+    # 如果需要缩放
+    if resize is not None:
+        resized_frames = []
+        for frame in frames:
+            img = Image.fromarray(frame)
+            img = img.resize(resize, Image.LANCZOS)
+            resized_frames.append(np.array(img))
+        frames = resized_frames
+        print(f"✓ 已缩放到 {resize[0]}x{resize[1]}")
+    
+    # 保存GIF（使用优化选项）
+    imageio.mimsave(save_path, frames, fps=fps, loop=0)
+    
+    # 检查文件大小
+    file_size = os.path.getsize(save_path) / (1024 * 1024)  # MB
+    print(f"✓ GIF已保存到: {save_path} ({file_size:.1f} MB)")
+    
+    if file_size > 20:
+        print(f"⚠️  文件较大 ({file_size:.1f} MB)，某些查看器可能无法打开")
+        print(f"   建议使用VLC、浏览器或专业GIF查看器")
+
 

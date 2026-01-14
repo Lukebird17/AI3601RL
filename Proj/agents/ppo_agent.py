@@ -26,11 +26,30 @@ class ActorNetwork(nn.Module):
         self.mean = nn.Linear(hidden_dim, action_dim)
         self.log_std = nn.Linear(hidden_dim, action_dim)
         
+        # 关键：正交初始化提高训练稳定性
+        self._init_weights()
+    
+    def _init_weights(self):
+        """初始化网络权重"""
+        for layer in self.fc:
+            if isinstance(layer, nn.Linear):
+                nn.init.orthogonal_(layer.weight, gain=np.sqrt(2))
+                nn.init.constant_(layer.bias, 0.0)
+        
+        # mean输出层用较小的权重初始化
+        nn.init.orthogonal_(self.mean.weight, gain=0.01)
+        nn.init.constant_(self.mean.bias, 0.0)
+        
+        # log_std输出层初始化为-0.5，对应std约为0.6（合适的初始探索）
+        nn.init.constant_(self.log_std.weight, 0.0)
+        nn.init.constant_(self.log_std.bias, -0.5)
+        
     def forward(self, state):
         """前向传播，返回动作分布的均值和标准差"""
         x = self.fc(state)
         mean = self.mean(x)
         log_std = self.log_std(x)
+        # 限制std范围：避免过大（不稳定）或过小（探索不足）
         log_std = torch.clamp(log_std, -20, 2)
         std = log_std.exp()
         return mean, std
@@ -48,6 +67,16 @@ class CriticNetwork(nn.Module):
             nn.Tanh(),
             nn.Linear(hidden_dim, 1)
         )
+        
+        # 正交初始化
+        self._init_weights()
+    
+    def _init_weights(self):
+        """初始化网络权重"""
+        for layer in self.fc:
+            if isinstance(layer, nn.Linear):
+                nn.init.orthogonal_(layer.weight, gain=np.sqrt(2))
+                nn.init.constant_(layer.bias, 0.0)
     
     def forward(self, state):
         """前向传播，返回状态价值"""
@@ -146,7 +175,7 @@ class PPOAgent:
         log_prob = dist.log_prob(action).sum(dim=-1)
         
         action = action.cpu().numpy()[0]
-        value = value.cpu().numpy()[0]
+        value = value.cpu().numpy()[0, 0]  # 确保value是标量
         log_prob = log_prob.cpu().numpy()[0]
         
         return action, value, log_prob
@@ -194,6 +223,7 @@ class PPOAgent:
         old_log_probs = torch.FloatTensor(old_log_probs).to(self.device)
         advantages = torch.FloatTensor(advantages).to(self.device)
         returns = torch.FloatTensor(returns).to(self.device)
+        old_values = torch.FloatTensor(values).to(self.device)  # 用于value loss裁剪
         
         # PPO更新
         for _ in range(self.epochs):
@@ -211,6 +241,7 @@ class PPOAgent:
                 batch_old_log_probs = old_log_probs[batch_indices]
                 batch_advantages = advantages[batch_indices]
                 batch_returns = returns[batch_indices]
+                batch_old_values = old_values[batch_indices]  # 旧的value估计
                 
                 # 计算当前策略的log概率和价值
                 mean, std = self.actor(batch_states)
@@ -218,7 +249,7 @@ class PPOAgent:
                 log_probs = dist.log_prob(batch_actions).sum(dim=-1)
                 entropy = dist.entropy().sum(dim=-1).mean()
                 
-                values = self.critic(batch_states).squeeze()
+                values = self.critic(batch_states).squeeze(-1)
                 
                 # 计算ratio
                 ratio = torch.exp(log_probs - batch_old_log_probs)
@@ -229,8 +260,14 @@ class PPOAgent:
                                   1 + self.clip_epsilon) * batch_advantages
                 actor_loss = -torch.min(surr1, surr2).mean()
                 
-                # Critic损失
-                critic_loss = F.mse_loss(values, batch_returns)
+                # Critic损失 - 添加裁剪（CleanRL标准做法）
+                # 防止value更新过大
+                values_clipped = batch_old_values + torch.clamp(
+                    values - batch_old_values, -self.clip_epsilon, self.clip_epsilon
+                )
+                value_loss_unclipped = (values - batch_returns).pow(2)
+                value_loss_clipped = (values_clipped - batch_returns).pow(2)
+                critic_loss = 0.5 * torch.max(value_loss_unclipped, value_loss_clipped).mean()
                 
                 # 总损失
                 loss = actor_loss + self.value_coef * critic_loss - self.entropy_coef * entropy
@@ -255,23 +292,62 @@ class PPOAgent:
         
         return np.mean(self.actor_losses[-10:]) if self.actor_losses else 0
     
-    def save(self, path):
-        """保存模型"""
+    def save(self, path, episode=None, total_steps=None, best_reward=None, task_id=None):
+        """
+        保存模型和训练状态
+        
+        Args:
+            path: 保存路径
+            episode: 当前episode数（用于续训）
+            total_steps: 总步数（用于续训）
+            best_reward: 最佳奖励（用于续训）
+            task_id: 任务ID（用于续训）
+        """
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        torch.save({
+        checkpoint = {
             'actor': self.actor.state_dict(),
             'critic': self.critic.state_dict(),
             'actor_optimizer': self.actor_optimizer.state_dict(),
-            'critic_optimizer': self.critic_optimizer.state_dict()
-        }, path)
+            'critic_optimizer': self.critic_optimizer.state_dict(),
+            'episode': episode,
+            'total_steps': total_steps,
+            'best_reward': best_reward,
+            'task_id': task_id,
+        }
+        torch.save(checkpoint, path)
         print(f"模型已保存到: {path}")
     
-    def load(self, path):
-        """加载模型"""
-        checkpoint = torch.load(path, map_location=self.device)
+    def load(self, path, load_optimizer=True):
+        """
+        加载模型和训练状态
+        
+        Args:
+            path: 模型路径
+            load_optimizer: 是否加载优化器状态（续训时True，评估时False）
+            
+        Returns:
+            checkpoint_info: 包含episode, total_steps, best_reward, task_id的字典
+        """
+        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
         self.actor.load_state_dict(checkpoint['actor'])
         self.critic.load_state_dict(checkpoint['critic'])
-        self.actor_optimizer.load_state_dict(checkpoint['actor_optimizer'])
-        self.critic_optimizer.load_state_dict(checkpoint['critic_optimizer'])
-        print(f"模型已从 {path} 加载")
+        
+        checkpoint_info = {
+            'episode': checkpoint.get('episode', 0),
+            'total_steps': checkpoint.get('total_steps', 0),
+            'best_reward': checkpoint.get('best_reward', float('-inf')),
+            'task_id': checkpoint.get('task_id', None),
+        }
+        
+        if load_optimizer and 'actor_optimizer' in checkpoint:
+            self.actor_optimizer.load_state_dict(checkpoint['actor_optimizer'])
+            self.critic_optimizer.load_state_dict(checkpoint['critic_optimizer'])
+            print(f"✓ 已加载模型和优化器状态: {path}")
+            print(f"  续训信息: Episode {checkpoint_info['episode']}, "
+                  f"Steps {checkpoint_info['total_steps']}, "
+                  f"Best Reward {checkpoint_info['best_reward']:.2f}")
+        else:
+            print(f"✓ 已加载模型: {path}")
+        
+        return checkpoint_info
 

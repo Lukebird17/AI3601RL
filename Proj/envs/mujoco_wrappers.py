@@ -83,9 +83,9 @@ class ClipAction(gym.ActionWrapper):
         return np.clip(action, self.low, self.high)
 
 
-def make_mujoco_env(env_name, normalize_obs=True, normalize_reward=True):
+def make_mujoco_env(env_name, normalize_obs=True, normalize_reward=True, render_mode=None):
     """创建包装好的MuJoCo环境"""
-    env = gym.make(env_name)
+    env = gym.make(env_name, render_mode=render_mode)
     env = ClipAction(env)
     
     if normalize_obs:

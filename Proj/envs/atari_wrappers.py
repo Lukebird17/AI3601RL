@@ -6,6 +6,14 @@ import numpy as np
 import gymnasium as gym
 from gymnasium.spaces import Box
 import cv2
+from collections import deque
+
+# 注册ALE环境
+try:
+    import ale_py
+    gym.register_envs(ale_py)
+except ImportError:
+    pass
 
 
 class NoopResetEnv(gym.Wrapper):
@@ -91,7 +99,7 @@ class FrameStack(gym.Wrapper):
     def __init__(self, env, k):
         gym.Wrapper.__init__(self, env)
         self.k = k
-        self.frames = []
+        self.frames = deque([], maxlen=k)
         shp = env.observation_space.shape
         self.observation_space = Box(
             low=0, high=255,
@@ -138,9 +146,9 @@ class ClipRewardEnv(gym.RewardWrapper):
         return np.sign(reward)
 
 
-def make_atari_env(env_name, clip_rewards=True):
+def make_atari_env(env_name, clip_rewards=True, render_mode=None):
     """创建包装好的Atari环境"""
-    env = gym.make(env_name)
+    env = gym.make(env_name, render_mode=render_mode)
     env = NoopResetEnv(env, noop_max=30)
     env = MaxAndSkipEnv(env, skip=4)
     

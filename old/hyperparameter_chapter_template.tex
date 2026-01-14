@@ -1,0 +1,194 @@
+\section{Hyperparameter Sensitivity Analysis}
+
+Systematic hyperparameter tuning is essential for achieving optimal performance in deep reinforcement learning. While our main experiments used carefully selected hyperparameters, it is important to demonstrate how these choices were validated and to understand the sensitivity of our algorithms to parameter variations. This chapter presents a comprehensive analysis of hyperparameter impact on both DQN and PPO performance.
+
+\subsection{Motivation and Methodology}
+
+\subsubsection{Why Hyperparameter Tuning Matters}
+
+The performance of reinforcement learning algorithms is highly sensitive to hyperparameter choices. Poor hyperparameter selection can lead to failed convergence, suboptimal policies, or unnecessarily long training times. In Chapter 6, we discussed several critical discoveries about PPO hyperparameters, particularly the importance of batch size in determining update frequency. This chapter provides systematic experimental evidence supporting those findings and validates our configuration choices.
+
+\subsubsection{Experimental Design}
+
+To balance thoroughness with computational feasibility, we designed a focused hyperparameter study targeting the most influential parameters:
+
+\textbf{Parameter Selection Rationale:} We selected two critical parameters for each algorithm based on their theoretical importance and empirical impact in preliminary experiments. For DQN, learning rate directly controls convergence speed and stability, while batch size affects gradient variance and update frequency. For PPO, learning rate governs policy update magnitude, and batch size determines the number of minibatch updates per epoch—a factor we identified as crucial in Chapter 6.
+
+\textbf{Environment Selection:} We chose fast-converging environments to enable efficient experimentation while still capturing meaningful performance differences. PongNoFrameskip-v4 for DQN converges in approximately 500 episodes, providing clear signal about learning dynamics. Hopper-v4 for PPO reaches stable performance within 5000 episodes, demonstrating the algorithm's ability to learn continuous control policies.
+
+\textbf{Parameter Value Selection:} For each parameter, we tested three values spanning a reasonable range: a conservative value, our baseline configuration, and an aggressive value. This design allows us to observe both sides of the optimal operating point.
+
+\begin{table}[H]
+\centering
+\caption{Hyperparameter Tuning Experimental Design}
+\begin{tabular}{llllcc}
+\toprule
+\textbf{Algorithm} & \textbf{Environment} & \textbf{Parameter} & \textbf{Values} & \textbf{Experiments} & \textbf{Episodes} \\
+\midrule
+DQN & Pong-v4 & Learning Rate & [1e-3, \textbf{1e-4}, 1e-5] & 3 & 500 \\
+DQN & Pong-v4 & Batch Size & [16, \textbf{32}, 64] & 3 & 500 \\
+PPO & Hopper-v4 & Learning Rate & [1e-3, \textbf{3e-4}, 1e-4] & 3 & 5000 \\
+PPO & Hopper-v4 & Batch Size & [32, \textbf{64}, 128] & 3 & 5000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Bold values} indicate our baseline configurations used in the main experiments.
+
+\textbf{Evaluation Metrics:} We assess each configuration across multiple dimensions:
+\begin{itemize}
+\item \textbf{Final Performance:} Mean reward over the last 100 episodes
+\item \textbf{Convergence Speed:} Episodes required to reach a performance threshold
+\item \textbf{Training Stability:} Standard deviation of rewards during late training
+\item \textbf{Peak Performance:} Maximum reward achieved during training
+\end{itemize}
+
+\subsection{DQN Hyperparameter Analysis}
+
+\subsubsection{Learning Rate Impact}
+
+The learning rate is arguably the most critical hyperparameter in deep Q-learning, directly controlling how aggressively the network updates its Q-value estimates. Too high a learning rate can cause instability and divergence, while too low a rate results in painfully slow convergence.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/dqn/visualizations/pong/learning_rate_training_curves.png}
+\caption{DQN Learning Rate Impact on Pong-v4: Training curves comparing three learning rates. The baseline 1e-4 (blue) achieves optimal balance between convergence speed and stability.}
+\label{fig:dqn_lr_curves}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/dqn/visualizations/pong/learning_rate_final_performance.png}
+\caption{DQN Learning Rate Final Performance Comparison: Both best and final rewards demonstrate 1e-4 as the optimal choice.}
+\label{fig:dqn_lr_performance}
+\end{figure}
+
+\textbf{Analysis:} Our experiments reveal that the learning rate of 1e-4 provides the optimal balance for DQN on Atari games. The aggressive rate of 1e-3 shows faster initial learning but exhibits instability in later episodes, with reward variance increasing as the agent struggles to fine-tune its policy. Conversely, the conservative rate of 1e-5 learns too slowly, requiring significantly more episodes to reach comparable performance. The baseline 1e-4 achieves rapid initial learning while maintaining stability throughout training, validating our configuration choice.
+
+\subsubsection{Batch Size Impact}
+
+Batch size in DQN affects both gradient estimation quality and update frequency. Smaller batches provide more frequent updates but with higher variance, while larger batches yield more stable gradients but slower learning in terms of environment interaction.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/dqn/visualizations/pong/batch_size_training_curves.png}
+\caption{DQN Batch Size Impact on Pong-v4: Comparison of different batch sizes shows 32 as a sweet spot.}
+\label{fig:dqn_bs_curves}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/dqn/visualizations/pong/batch_size_convergence_speed.png}
+\caption{DQN Batch Size Convergence Analysis: Episodes required to reach performance threshold and peak rewards achieved.}
+\label{fig:dqn_bs_convergence}
+\end{figure}
+
+\textbf{Analysis:} The batch size of 32 emerges as optimal for DQN, consistent with standard practice in the literature. The smaller batch size of 16 shows faster initial progress due to more frequent updates, but the higher gradient noise leads to instability and lower final performance. The larger batch size of 64 provides smoother training curves but converges more slowly in terms of episodes, as each batch requires sampling more transitions from the replay buffer before performing an update. Our baseline choice of 32 effectively balances update frequency with gradient quality.
+
+\subsection{PPO Hyperparameter Analysis}
+
+\subsubsection{Learning Rate Impact}
+
+In PPO, the learning rate controls the magnitude of policy updates. Since PPO explicitly constrains policy changes through clipping, the learning rate primarily affects convergence speed rather than stability, though extremely high rates can still cause problems.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/ppo/visualizations/hopper/learning_rate_training_curves.png}
+\caption{PPO Learning Rate Impact on Hopper-v4: The standard rate of 3e-4 demonstrates superior and stable performance.}
+\label{fig:ppo_lr_curves}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/ppo/visualizations/hopper/learning_rate_final_performance.png}
+\caption{PPO Learning Rate Performance Distribution: Box plots reveal that 3e-4 achieves both high mean reward and low variance.}
+\label{fig:ppo_lr_performance}
+\end{figure}
+
+\textbf{Analysis:} The learning rate of 3e-4 proves optimal for PPO on MuJoCo tasks, aligning with recommendations from established implementations like Stable-Baselines3. The higher rate of 1e-3 initially learns faster but becomes unstable in later training, with the policy occasionally degrading before recovering. The conservative rate of 1e-4 converges reliably but requires more episodes to reach peak performance. The standard 3e-4 rate achieves rapid learning while maintaining the stability benefits of PPO's clipped objective.
+
+\subsubsection{Batch Size Impact}
+
+Batch size is particularly critical in PPO as it directly determines the number of gradient updates per epoch. With our configuration of 2048 steps per rollout, a batch size of 64 yields 32 minibatch updates per epoch, while batch size 128 yields only 16 updates. This directly validates our key finding from Chapter 6 about the importance of sufficient updates per epoch.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/ppo/visualizations/hopper/batch_size_training_curves.png}
+\caption{PPO Batch Size Impact on Hopper-v4: Batch size 64 (32 updates/epoch) significantly outperforms larger batches.}
+\label{fig:ppo_bs_curves}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/hyperparameter_tuning/ppo/visualizations/hopper/batch_size_convergence_speed.png}
+\caption{PPO Batch Size Convergence and Performance: Clear demonstration of update frequency's impact on learning speed.}
+\label{fig:ppo_bs_convergence}
+\end{figure}
+
+\textbf{Analysis:} This experiment provides compelling evidence for our batch size choice and validates the critical discovery discussed in Chapter 6. The batch size of 64 substantially outperforms both alternatives. Compared to batch size 128, which provides only 16 updates per epoch, batch size 64's 32 updates per epoch results in dramatically faster learning—the agent reaches stable hopping behavior approximately twice as fast. The smaller batch size of 32 (64 updates per epoch) shows even faster initial learning, but the high update frequency appears to cause some instability, with performance occasionally regressing before recovering. The batch size of 64 strikes the optimal balance: sufficient updates per epoch for rapid learning without excessive update frequency that could destabilize training. This experimental result strongly supports our earlier discussion of why reducing batch size from 256-512 to 64 was crucial for PPO success.
+
+\subsection{Key Findings and Recommendations}
+
+\subsubsection{Parameter Sensitivity Ranking}
+
+Based on our experiments, we can rank hyperparameter importance for each algorithm:
+
+\textbf{DQN:}
+\begin{enumerate}
+\item \textbf{Learning Rate} - High impact on both convergence and stability
+\item \textbf{Batch Size} - Moderate impact on learning dynamics
+\item Target Update Frequency - Moderate impact (not shown, but important)
+\item Exploration Schedule - Lower impact once in reasonable range
+\end{enumerate}
+
+\textbf{PPO:}
+\begin{enumerate}
+\item \textbf{Batch Size / Update Frequency} - Critical impact on learning speed
+\item \textbf{Learning Rate} - High impact on convergence
+\item Clip Range - Moderate impact on stability
+\item Entropy Coefficient - Task-dependent importance
+\end{enumerate}
+
+\subsubsection{Optimal Configurations}
+
+Our systematic study validates the following configurations:
+
+\begin{table}[H]
+\centering
+\caption{Validated Optimal Hyperparameter Configurations}
+\begin{tabular}{lll}
+\toprule
+\textbf{Algorithm} & \textbf{Parameter} & \textbf{Optimal Value} \\
+\midrule
+\multirow{2}{*}{DQN} & Learning Rate & $1 \times 10^{-4}$ \\
+& Batch Size & 32 \\
+\midrule
+\multirow{2}{*}{PPO} & Learning Rate & $3 \times 10^{-4}$ \\
+& Batch Size & 64 (32 updates/epoch) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{General Tuning Recommendations}
+
+Based on our experimental findings, we offer the following practical guidance for hyperparameter tuning in deep RL:
+
+\textbf{Start with established baselines:} Our experiments confirm that standard configurations from the literature (DQN: lr=1e-4, bs=32; PPO: lr=3e-4, bs=64) are well-chosen starting points. Deviating significantly from these defaults rarely improves performance unless there are specific task characteristics justifying the change.
+
+\textbf{Prioritize high-impact parameters:} When computational budget is limited, focus tuning efforts on learning rate and batch size, as these show the strongest influence on training outcomes. Secondary parameters like entropy coefficient or clip range can often be left at default values initially.
+
+\textbf{Consider update frequency explicitly:} For on-policy algorithms like PPO, think about batch size in terms of updates per epoch rather than just batch size itself. Our experiments demonstrate that insufficient updates per epoch (e.g., 8-16) severely hamper learning, while 32-64 updates appear optimal.
+
+\textbf{Balance exploration of extremes:} Testing values spanning an order of magnitude (e.g., 1e-5 to 1e-3 for learning rates) helps identify the performance envelope. The optimal value typically lies in the middle of the stable range.
+
+\textbf{Monitor both speed and stability:} A configuration that learns fastest initially may not yield the best final performance. Our DQN learning rate experiments illustrate this trade-off: 1e-3 shows rapid early gains but becomes unstable, while 1e-4 achieves both fast and stable learning.
+
+\subsubsection{Connection to Chapter 6 Findings}
+
+This systematic hyperparameter study directly validates several key discoveries we presented in Chapter 6's analysis and discussion:
+
+First, our PPO batch size experiments provide concrete experimental evidence for the critical importance of update frequency. The dramatic performance difference between batch sizes 64 and 128 (corresponding to 32 vs 16 updates per epoch) confirms that insufficient updates per epoch was indeed the primary factor limiting our initial PPO implementations. This validates our decision to reduce batch size from 256-512 to 64, which increased updates per epoch by 4-8×.
+
+Second, the learning rate experiments demonstrate that our chosen rates (1e-4 for DQN, 3e-4 for PPO) align with optimal values identified through systematic search. This provides confidence that our main experimental results were not compromised by poor hyperparameter choices.
+
+Third, the overall pattern of results reinforces the importance of the scientific approach to hyperparameter selection. Rather than relying solely on default values or intuition, our systematic experimentation revealed that seemingly minor configuration changes (e.g., batch size from 64 to 128) can have major performance impacts. This underscores the value of the careful hyperparameter analysis we conducted to achieve our final results.

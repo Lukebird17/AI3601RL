@@ -87,7 +87,8 @@ class DQNAgent:
         # 训练参数
         self.batch_size = config.get('batch_size', 32)
         self.gamma = config.get('gamma', 0.99)
-        self.epsilon = config.get('epsilon_start', 1.0)
+        self.epsilon_start = config.get('epsilon_start', 1.0)
+        self.epsilon = self.epsilon_start  # 当前epsilon值
         self.epsilon_min = config.get('epsilon_min', 0.01)
         self.epsilon_decay = config.get('epsilon_decay', 0.995)
         self.target_update_freq = config.get('target_update_freq', 1000)
@@ -157,25 +158,63 @@ class DQNAgent:
         self.losses.append(loss.item())
         return loss.item()
     
-    def save(self, path):
-        """保存模型"""
+    def save(self, path, episode=None, best_reward=None, task_id=None):
+        """
+        保存模型和训练状态
+        
+        Args:
+            path: 保存路径
+            episode: 当前episode数（用于续训）
+            best_reward: 最佳奖励（用于续训）
+            task_id: 任务ID（用于续训）
+        """
         os.makedirs(os.path.dirname(path), exist_ok=True)
         torch.save({
             'q_network': self.q_network.state_dict(),
             'target_network': self.target_network.state_dict(),
             'optimizer': self.optimizer.state_dict(),
             'epsilon': self.epsilon,
-            'steps': self.steps
+            'steps': self.steps,
+            'episode': episode,
+            'best_reward': best_reward,
+            'task_id': task_id,
         }, path)
         print(f"模型已保存到: {path}")
     
-    def load(self, path):
-        """加载模型"""
-        checkpoint = torch.load(path, map_location=self.device)
+    def load(self, path, load_optimizer=True):
+        """
+        加载模型和训练状态
+        
+        Args:
+            path: 模型路径
+            load_optimizer: 是否加载优化器状态（续训时True，评估时False）
+            
+        Returns:
+            checkpoint_info: 包含episode, steps, epsilon, best_reward, task_id的字典
+        """
+        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
         self.q_network.load_state_dict(checkpoint['q_network'])
         self.target_network.load_state_dict(checkpoint['target_network'])
-        self.optimizer.load_state_dict(checkpoint['optimizer'])
-        self.epsilon = checkpoint['epsilon']
-        self.steps = checkpoint['steps']
-        print(f"模型已从 {path} 加载")
+        
+        checkpoint_info = {
+            'episode': checkpoint.get('episode', 0),
+            'steps': checkpoint.get('steps', 0),
+            'epsilon': checkpoint.get('epsilon', self.epsilon_start),
+            'best_reward': checkpoint.get('best_reward', float('-inf')),
+            'task_id': checkpoint.get('task_id', None),
+        }
+        
+        if load_optimizer and 'optimizer' in checkpoint:
+            self.optimizer.load_state_dict(checkpoint['optimizer'])
+            self.epsilon = checkpoint_info['epsilon']
+            self.steps = checkpoint_info['steps']
+            print(f"✓ 已加载模型和优化器状态: {path}")
+            print(f"  续训信息: Episode {checkpoint_info['episode']}, "
+                  f"Steps {checkpoint_info['steps']}, "
+                  f"Epsilon {checkpoint_info['epsilon']:.4f}, "
+                  f"Best Reward {checkpoint_info['best_reward']:.2f}")
+        else:
+            print(f"✓ 已加载模型: {path}")
+        
+        return checkpoint_info
 
